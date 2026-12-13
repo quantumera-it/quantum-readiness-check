@@ -1,0 +1,21 @@
+{
+  "name": "quantum-readiness-check",
+  "version": "1.0.0",
+  "description": "Check if a website supports post-quantum TLS (X25519MLKEM768 / ML-KEM) and grade its quantum readiness A-F. Zero dependencies.",
+  "type": "module",
+  "main": "./src/index.js",
+  "types": "./index.d.ts",
+  "exports": {
+    ".": { "types": "./index.d.ts", "default": "./src/index.js" }
+  },
+  "bin": { "quantum-readiness-check": "bin/cli.js" },
+  "files": ["src", "bin", "index.d.ts"],
+  "scripts": { "test": "node --test" },
+  "engines": { "node": ">=20" },
+  "keywords": ["post-quantum", "pqc", "tls", "ml-kem", "x25519mlkem768", "kyber", "quantum-safe", "harvest-now-decrypt-later", "security-scanner", "cli"],
+  "homepage": "https://quantumera.it",
+  "repository": { "type": "git", "url": "git+https://github.com/quantumera-it/quantum-readiness-check.git" },
+  "bugs": { "url": "https://github.com/quantumera-it/quantum-readiness-check/issues" },
+  "author": "Quantumera (https://quantumera.it)",
+  "license": "MIT"
+}
