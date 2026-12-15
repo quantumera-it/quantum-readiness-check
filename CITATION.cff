@@ -1,0 +1,27 @@
+cff-version: 1.2.0
+message: "If you use this software or the December 2026 dataset, please cite it as below."
+title: "Quantum Readiness Check"
+abstract: "Open source checker for hybrid post-quantum TLS key exchange (X25519MLKEM768, NIST FIPS 203 ML-KEM) with an A-F readiness grade, plus an aggregate dataset on post-quantum adoption among the top 1,000 Italian websites (December 2026)."
+authors:
+  - name: "Quantumera"
+    website: "https://quantumera.it"
+type: software
+license: MIT
+version: "1.0.0"
+date-released: "2026-12-14"
+repository-code: "https://github.com/quantumera-it/quantum-readiness-check"
+url: "https://quantumera.it"
+keywords:
+  - post-quantum cryptography
+  - ML-KEM
+  - X25519MLKEM768
+  - TLS 1.3
+  - quantum readiness
+references:
+  - type: data
+    title: "Post-quantum readiness of the top 1,000 Italian websites, December 2026"
+    authors:
+      - name: "Quantumera"
+    year: 2026
+    url: "https://quantumera.it/en/guide/italy-post-quantum-readiness-study-2026/"
+    license: CC-BY-4.0

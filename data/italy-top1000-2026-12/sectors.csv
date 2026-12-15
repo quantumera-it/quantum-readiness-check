@@ -1,0 +1,3 @@
+sector,sites,hybrid_pq_sites,hybrid_pq_pct,tls13_sites,tls13_pct,classification
+public administration (ministries, agencies, national bodies, regions, large municipalities),50,24,48.0,38,76.0,manual review of domains on 10 Dec 2026
+universities,51,11,21.6,41,80.4,manual review of domains on 10 Dec 2026

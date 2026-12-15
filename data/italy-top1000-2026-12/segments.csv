@@ -1,0 +1,7 @@
+dimension,segment,sites,hybrid_pq_sites,hybrid_pq_pct,tls13_sites,tls13_pct
+all,all reachable HTTPS sites,931,513,55.1,775,83.2
+hosting,Cloudflare,191,185,96.9,185,96.9
+hosting,other,740,328,44.3,590,79.7
+popularity_rank,1-100,95,51,53.7,75,78.9
+popularity_rank,101-500,374,187,50.0,305,81.6
+popularity_rank,501-1000,462,275,59.5,395,85.5

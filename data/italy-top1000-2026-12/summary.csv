@@ -1,0 +1,8 @@
+metric,value
+domains_in_sample,1000
+reachable_https_sites,931
+dns_failures,27
+https_unreachable,42
+hybrid_pq_x25519mlkem768,513
+tls13_without_pq,262
+no_tls13,156

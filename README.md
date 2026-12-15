@@ -116,6 +116,22 @@ The tests start local TLS servers (hybrid PQ, classical only, TLS 1.2 only) and 
   warning there. That is expected.
 - A server behind a TLS-inspecting proxy or firewall shows the proxy's configuration.
 
+## Open data: Italy study (December 2026)
+
+We used this tool to test the top 1,000 `.it` websites on 10 December 2026: **55.1%** of the 931
+reachable HTTPS sites already accept X25519MLKEM768 (96.9% behind Cloudflare, 44.3% elsewhere;
+public administration 48.0%, universities 21.6%). Aggregate data (CSV, CC BY 4.0) and method:
+[`data/italy-top1000-2026-12/`](data/italy-top1000-2026-12/). Full write-up on
+[quantumera.it](https://quantumera.it/en/guide/italy-post-quantum-readiness-study-2026/).
+
+## How to cite
+
+> Quantumera (2026). *Quantum Readiness Check* [software]. https://github.com/quantumera-it/quantum-readiness-check
+>
+> Quantumera (2026). *Post-quantum readiness of the top 1,000 Italian websites, December 2026.* https://quantumera.it/en/guide/italy-post-quantum-readiness-study-2026/
+
+GitHub's "Cite this repository" button uses [`CITATION.cff`](CITATION.cff).
+
 ## Learn more
 
 Step-by-step guides (Cloudflare, nginx, Apache, shared hosting…), deadlines (NIST IR 8547, EU roadmap)
@@ -170,3 +186,9 @@ ricevi il voto subito e il report completo con il piano d'azione via email.
 ### Licenza
 
 [MIT](LICENSE) © 2026 [Quantumera](https://quantumera.it).
+
+### Dati aperti
+
+Studio di dicembre 2026 sui 1.000 siti `.it` più visitati: il 55,1% accetta già X25519MLKEM768.
+Dati aggregati (CSV, CC BY 4.0) in [`data/italy-top1000-2026-12/`](data/italy-top1000-2026-12/),
+articolo completo su [quantumera.it](https://quantumera.it/guide/studio-siti-italiani-post-quantum-2026/).
