@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { X509Certificate, createHash } from 'node:crypto';
-import { probeGroup, inspectCertificate, buildReport, chainCas, p256Status, GROUPS, parseTarget, isPublicIP, fromHeaders, fromNameservers, fromServer, guideUrl } from '../src/index.js';
+import { probeGroup, inspectCertificate, inspectCertificates, buildReport, chainCas, p256Status, GROUPS, parseTarget, isPublicIP, fromHeaders, fromNameservers, fromServer, guideUrl } from '../src/index.js';
 
 let dir;
 const certs = {};
@@ -124,6 +124,27 @@ test('chain stops at the first trusted root (cross-certificates beyond it are ig
   const anchor = createHash('sha256').update(new X509Certificate(root).publicKey.export({ type: 'spki', format: 'der' })).digest('hex');
   assert.equal(chainCas(leaf, new Set()).length, 3);
   assert.equal(chainCas(leaf, new Set([anchor])).length, 2);
+});
+
+for (const maxVersion of ['TLSv1.3', 'TLSv1.2'])
+  test(`server with an RSA and an ECDSA certificate (${maxVersion})`, async () => {
+    const ec = makeChain(`dual-${maxVersion}`, 'prime256v1');
+    const srv = tls.createServer({ key: [certs.rsa.key, ec.key], cert: [certs.rsa.cert, ec.cert], sigalgs: 'rsa_pss_rsae_sha256:RSA+SHA256:ecdsa_secp256r1_sha256', honorCipherOrder: true, ciphers: 'TLS_AES_256_GCM_SHA384:ECDHE+aRSA:ECDHE+aECDSA', maxVersion }, (s) => s.end());
+    srv.on('tlsClientError', () => {});
+    await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+    const cert = await inspectCertificates('127.0.0.1', 'test.example', 3000, srv.address().port).finally(() => srv.close());
+    const all = [cert, ...cert.others];
+    assert.deepEqual(all.map((c) => c.keyType).sort(), ['EC', 'RSA']);
+    assert.equal(all.find((c) => c.keyType === 'EC').chain[0].name, 'Test Intermediate');
+  });
+
+test('P-256 status with two certificates', () => {
+  const mk = (keyType, curve, validTo) => ({ keyType, trusted: true, validTo, chain: [{ name: `${keyType} CA`, keyType, keyBits: null, curve }] });
+  const rsa = mk('RSA', null, '2027-05-01T00:00:00Z');
+  const ec = mk('EC', 'prime256v1', '2027-02-01T00:00:00Z');
+  assert.deepEqual(p256Status({ ...rsa, others: [ec] }), { ca: 'EC CA', validAtCutoff: false, which: 'ECDSA' });
+  assert.equal(p256Status({ ...rsa, others: [mk('EC', 'secp384r1', null)] }).ca, null);
+  assert.equal(p256Status(ec).which, null);
 });
 
 test('P-256 CA finding', () => {

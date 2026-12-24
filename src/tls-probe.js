@@ -274,21 +274,49 @@ export function chainCas(leaf, anchors = publicAnchors()) {
 
 /**
  * Is the site affected by the browser block on P-256 CAs?
- * @returns {{ ca: string|null, validAtCutoff: boolean } | null} null = cannot tell
+ * If the server has both an RSA and an ECDSA certificate, `which` names the affected one.
+ * @returns {{ ca: string|null, validAtCutoff: boolean, which: string|null } | null} null = cannot tell
  *   (untrusted or private chain: the block only covers public CAs)
  */
 export function p256Status(cert) {
-  if (!cert?.trusted || !cert.chain?.length) return null;
-  const ca = cert.chain.find((c) => c.curve === 'prime256v1');
-  return { ca: ca?.name ?? null, validAtCutoff: !!cert.validTo && Date.parse(cert.validTo) >= Date.parse(P256_CA_CUTOFF) };
+  const certs = cert ? [cert, ...(cert.others ?? [])].filter((c) => c.trusted && c.chain?.length) : [];
+  if (!certs.length) return null;
+  const late = (c) => !!c.validTo && Date.parse(c.validTo) >= Date.parse(P256_CA_CUTOFF);
+  const p256Ca = (c) => c.chain.find((x) => x.curve === 'prime256v1');
+  const hits = certs.filter(p256Ca);
+  const hit = hits.find(late) ?? hits[0];
+  if (!hit) return { ca: null, validAtCutoff: certs.some(late), which: null };
+  return { ca: p256Ca(hit).name, validAtCutoff: late(hit), which: certs.length > 1 ? (hit.keyType === 'EC' ? 'ECDSA' : hit.keyType) : null };
 }
 
 // ---------- Certificate inspection (full handshake) ----------
 
+/** Client options that make a server present only an RSA or only an ECDSA certificate. */
+const ONLY_KEY = {
+  EC: { sigalgs: 'ecdsa_secp256r1_sha256:ecdsa_secp384r1_sha384:ecdsa_secp521r1_sha512:RSA+SHA256:RSA+SHA384:RSA+SHA512', auth: 'ECDHE+aECDSA' },
+  RSA: { sigalgs: 'rsa_pss_rsae_sha256:rsa_pss_rsae_sha384:rsa_pss_rsae_sha512:RSA+SHA256:RSA+SHA384:RSA+SHA512', auth: 'ECDHE+aRSA:kRSA' },
+};
+
 /**
+ * Like inspectCertificate(), but also looks for a second certificate of the other key
+ * type (RSA or ECDSA) and returns it in `others`.
  * @returns {Promise<import('../index').CertInfo>}
  */
-export function inspectCertificate(ip, host, timeoutMs = 8000, port = 443) {
+export async function inspectCertificates(ip, host, timeoutMs = 8000, port = 443) {
+  const [main, ec, rsa] = await Promise.all([
+    inspectCertificate(ip, host, timeoutMs, port),
+    inspectCertificate(ip, host, timeoutMs, port, 'EC').catch(() => null),
+    inspectCertificate(ip, host, timeoutMs, port, 'RSA').catch(() => null),
+  ]);
+  const others = [ec, rsa].filter((c, i) => c && c.keyType === ['EC', 'RSA'][i] && c.keyType !== main.keyType);
+  return others.length ? { ...main, others } : main;
+}
+
+/**
+ * @param {'EC'|'RSA'} [only] ask only for a certificate with this key type
+ * @returns {Promise<import('../index').CertInfo>}
+ */
+export function inspectCertificate(ip, host, timeoutMs = 8000, port = 443, only) {
   return new Promise((resolve, reject) => {
     const sock = tls.connect({
       host: ip,
@@ -296,6 +324,10 @@ export function inspectCertificate(ip, host, timeoutMs = 8000, port = 443) {
       servername: net.isIP(host) ? undefined : host,
       rejectUnauthorized: false,
       ALPNProtocols: ['h2', 'http/1.1'],
+      ...(only && {
+        sigalgs: ONLY_KEY[only].sigalgs,
+        ciphers: `TLS_AES_256_GCM_SHA384:TLS_CHACHA20_POLY1305_SHA256:TLS_AES_128_GCM_SHA256:${ONLY_KEY[only].auth}`,
+      }),
     });
     const timer = setTimeout(() => {
       sock.destroy();

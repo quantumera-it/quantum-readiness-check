@@ -37,6 +37,7 @@ X25519MLKEM768 by default. The question is whether **your server** accepts it.
    accepting those chains on [15 March 2027](https://groups.google.com/a/ccadb.org/g/public/c/E4M_IG6VT_o)
    ([what to do](https://quantumera.it/en/guide/p-256-certificates-chrome-edge-firefox-march-2027/)).
    Only the CA keys count, not the key of the site certificate. This does not change the grade.
+   Servers with both an RSA and an ECDSA certificate are checked on both.
 3. **Hosting detection** (best effort). HTTP headers, nameservers and the `Server` header tell
    whether the site runs on Cloudflare, a CDN, a platform, a shared host or nginx/Apache/LiteSpeed/IIS,
    and the report links to the matching step-by-step upgrade guide.
@@ -100,7 +101,7 @@ console.log(report.grade, report.hybridPq, report.pq.X25519MLKEM768);
 ```
 
 `runCheck` returns `{ host, grade, score, hybridPq, summary, pq, cert, findings, provider, guide }`.
-Lower-level helpers are exported too: `probeGroup`, `inspectCertificate`, `buildClientHello`,
+Lower-level helpers are exported too: `probeGroup`, `inspectCertificate`, `inspectCertificates`, `buildClientHello`,
 `parseServerResponse`, `buildReport`, `chainCas`, `p256Status`, `detectProvider`, `parseTarget`, `isPublicIP`. Types are in
 [`index.d.ts`](index.d.ts).
 
@@ -170,7 +171,7 @@ La domanda è se **il tuo server** lo accetta.
 2. **Certificato:** versione TLS, cifrario, chiave del certificato (RSA/ECDSA), validità e scadenza.
    Segnala anche se una **CA della catena usa una chiave ECDSA P-256**: Chrome, Edge e Firefox smettono di
    accettarla dal 15 marzo 2027 ([cosa fare](https://quantumera.it/guide/certificati-p-256-chrome-edge-firefox-marzo-2027/)).
-   L'avviso non cambia il voto.
+   L'avviso non cambia il voto. Se il server ha un certificato RSA e uno ECDSA, controlla entrambi.
 3. **Hosting:** riconosce Cloudflare, CDN, piattaforme, hosting condivisi (Aruba, Register.it,
    SiteGround, IONOS…) o il web server, e rimanda alla guida giusta su
    [quantumera.it/diventa-quantum-safe](https://quantumera.it/diventa-quantum-safe/).

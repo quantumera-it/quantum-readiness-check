@@ -1,6 +1,6 @@
 {
   "name": "quantum-readiness-check",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Check if a website supports post-quantum TLS (X25519MLKEM768 / ML-KEM) and grade its quantum readiness A-F. Zero dependencies.",
   "type": "module",
   "main": "./src/index.js",

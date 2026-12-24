@@ -22,6 +22,8 @@ export interface CertInfo {
   hostnameMatch: boolean;
   /** CAs above the site certificate, from the issuer up to the root. */
   chain: ChainCa[];
+  /** Second certificate, when the server has both an RSA and an ECDSA one. */
+  others?: CertInfo[];
 }
 
 export interface ChainCa {
@@ -36,6 +38,8 @@ export interface P256Status {
   ca: string | null;
   /** true if the site certificate is still valid when browsers start blocking P-256 CAs. */
   validAtCutoff: boolean;
+  /** Key type of the affected certificate, only when the server uses two. */
+  which: string | null;
 }
 
 export interface Provider {
@@ -90,7 +94,8 @@ export declare function resolvePublic(host: string, opts?: { allowPrivate?: bool
 export declare function buildClientHello(host: string, groups: number[]): Buffer;
 export declare function parseServerResponse(buf: Buffer, group: number): ProbeResult | null;
 export declare function probeGroup(ip: string, host: string, group: number, timeoutMs?: number, port?: number): Promise<ProbeResult>;
-export declare function inspectCertificate(ip: string, host: string, timeoutMs?: number, port?: number): Promise<CertInfo>;
+export declare function inspectCertificate(ip: string, host: string, timeoutMs?: number, port?: number, only?: 'EC' | 'RSA'): Promise<CertInfo>;
+export declare function inspectCertificates(ip: string, host: string, timeoutMs?: number, port?: number): Promise<CertInfo>;
 export declare const P256_CA_CUTOFF: string;
 export declare function chainCas(leaf: import('node:tls').DetailedPeerCertificate, anchors?: Set<string>): ChainCa[];
 /** null = cannot tell (untrusted or private chain). */
