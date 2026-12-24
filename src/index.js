@@ -5,7 +5,7 @@
  *
  * Copyright (c) 2026 Quantumera (https://quantumera.it). MIT License.
  */
-import { GROUPS, parseTarget, resolvePublic, probeGroup, inspectCertificate } from './tls-probe.js';
+import { GROUPS, parseTarget, resolvePublic, probeGroup, inspectCertificates } from './tls-probe.js';
 import { detectProvider, guideUrl } from './hosting.js';
 import { buildReport } from './report.js';
 
@@ -26,7 +26,7 @@ export async function runCheck(input, opts = {}) {
   const names = Object.keys(GROUPS);
   const [probes, cert, provider] = await Promise.all([
     Promise.all(names.map((n) => probeGroup(ip, host, GROUPS[n], timeoutMs, port))),
-    inspectCertificate(ip, host, timeoutMs + 2000, port).catch(() => null),
+    inspectCertificates(ip, host, timeoutMs + 2000, port).catch(() => null),
     opts.detectHosting === false ? undefined : detectProvider(ip, host, port).catch(() => undefined),
   ]);
   const pq = Object.fromEntries(names.map((n, i) => [n, probes[i]]));

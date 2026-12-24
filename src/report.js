@@ -26,7 +26,7 @@ const T = {
     tls13: ['TLS 1.3 supported', 'TLS 1.3 is a prerequisite for post-quantum key exchange.'],
     noTls13: (p) => ['TLS 1.3 not supported', `The server negotiates ${p ?? 'an obsolete version'}. Without TLS 1.3, post-quantum key exchange cannot be enabled.`],
     cert: (d) => [`Certificate with ${d} key (not quantum-safe)`, 'All public Web certificates use RSA or ECDSA today: this is expected. The risk is future forgery, not data already exchanged. Per NIST IR 8547 these algorithms are deprecated after 2030 and disallowed after 2035: make sure your certificate provider has an ML-DSA roadmap.'],
-    certP256: (ca, late) => [`Certificate chain with a P-256 CA (${ca})`, `From 15 March 2027 Chrome, Edge and Firefox no longer accept certificates that depend on an authority with an ECDSA P-256 key: visitors will see a full-page warning. Google has said the date may be brought forward. ${late ? 'This certificate will still be valid on that day: have it reissued before then.' : 'This certificate expires earlier: when it renews, check that the new chain contains no P-256 CA.'}`],
+    certP256: (ca, late, which) => [`Certificate chain with a P-256 CA (${ca})`, `From 15 March 2027 Chrome, Edge and Firefox no longer accept certificates that depend on an authority with an ECDSA P-256 key: visitors will see a full-page warning. Google has said the date may be brought forward. ${late ? 'This certificate will still be valid on that day: have it reissued before then.' : 'This certificate expires earlier: when it renews, check that the new chain contains no P-256 CA.'}${which ? ` The server uses two certificates: the ${which} one is affected.` : ''}`],
     certP256Ok: ['No P-256 CA in the certificate chain', 'The Chrome, Edge and Firefox block on CAs with an ECDSA P-256 key (15 March 2027) does not affect this certificate.'],
     certTrust: ['Invalid or untrusted certificate', 'The certificate chain cannot be verified or does not match the domain.'],
     certExp: (n) => [`Certificate expires in ${n} days`, 'Automate renewal (ACME): crypto-agility starts here.'],
@@ -42,7 +42,7 @@ const T = {
     tls13: ['TLS 1.3 supportato', 'TLS 1.3 è il prerequisito per lo scambio chiavi post-quantum.'],
     noTls13: (p) => ['TLS 1.3 non supportato', `Il server negozia ${p ?? 'una versione obsoleta'}. Senza TLS 1.3 non è possibile attivare lo scambio chiavi post-quantum.`],
     cert: (d) => [`Certificato con chiave ${d} (non quantum-safe)`, 'Tutti i certificati Web pubblici oggi usano RSA o ECDSA: è normale. Il rischio riguarda falsificazioni future, non i dati già scambiati. Secondo NIST IR 8547 questi algoritmi saranno deprecati dopo il 2030 e vietati dopo il 2035: assicurati che il tuo fornitore di certificati abbia una roadmap ML-DSA.'],
-    certP256: (ca, late) => [`Catena del certificato con una CA P-256 (${ca})`, `Dal 15 marzo 2027 Chrome, Edge e Firefox non accettano più i certificati che dipendono da un'autorità con chiave ECDSA P-256: i visitatori vedranno un avviso a tutta pagina. Google ha scritto che la data può essere anticipata. ${late ? 'Questo certificato sarà ancora valido quel giorno: va fatto riemettere prima.' : 'Questo certificato scade prima: al rinnovo controlla che la nuova catena non contenga CA P-256.'}`],
+    certP256: (ca, late, which) => [`Catena del certificato con una CA P-256 (${ca})`, `Dal 15 marzo 2027 Chrome, Edge e Firefox non accettano più i certificati che dipendono da un'autorità con chiave ECDSA P-256: i visitatori vedranno un avviso a tutta pagina. Google ha scritto che la data può essere anticipata. ${late ? 'Questo certificato sarà ancora valido quel giorno: va fatto riemettere prima.' : 'Questo certificato scade prima: al rinnovo controlla che la nuova catena non contenga CA P-256.'}${which ? ` Il server usa due certificati: è coinvolto quello ${which}.` : ''}`],
     certP256Ok: ['Nessuna CA P-256 nella catena del certificato', 'Lo stop di Chrome, Edge e Firefox alle CA con chiave ECDSA P-256 (15 marzo 2027) non riguarda questo certificato.'],
     certTrust: ['Certificato non valido o non attendibile', 'La catena di certificazione non è verificabile o non corrisponde al dominio.'],
     certExp: (n) => [`Il certificato scade tra ${n} giorni`, "Automatizza il rinnovo (ACME): l'agilità crittografica parte da qui."],
@@ -100,7 +100,7 @@ export function buildReport(host, pq, cert, opts = {}) {
     score += k === 'EC' || strongClassic ? 15 : 10;
     findings.push(finding('cert', 'warn', t.cert(desc)));
     const p256 = p256Status(cert);
-    if (p256?.ca) findings.push(finding('cert-p256', p256.validAtCutoff ? 'bad' : 'warn', t.certP256(p256.ca, p256.validAtCutoff)));
+    if (p256?.ca) findings.push(finding('cert-p256', p256.validAtCutoff ? 'bad' : 'warn', t.certP256(p256.ca, p256.validAtCutoff, p256.which)));
     else if (p256) findings.push(finding('cert-p256', 'good', t.certP256Ok));
     if (!cert.trusted || !cert.hostnameMatch) findings.push(finding('cert-trust', 'bad', t.certTrust));
     else score += 10;
