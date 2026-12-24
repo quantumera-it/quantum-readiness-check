@@ -20,6 +20,22 @@ export interface CertInfo {
   daysLeft: number | null;
   trusted: boolean;
   hostnameMatch: boolean;
+  /** CAs above the site certificate, from the issuer up to the root. */
+  chain: ChainCa[];
+}
+
+export interface ChainCa {
+  name: string;
+  keyType: string;
+  keyBits: number | null;
+  curve: string | null;
+}
+
+export interface P256Status {
+  /** First CA in the chain with an ECDSA P-256 key, or null if there is none. */
+  ca: string | null;
+  /** true if the site certificate is still valid when browsers start blocking P-256 CAs. */
+  validAtCutoff: boolean;
 }
 
 export interface Provider {
@@ -75,6 +91,10 @@ export declare function buildClientHello(host: string, groups: number[]): Buffer
 export declare function parseServerResponse(buf: Buffer, group: number): ProbeResult | null;
 export declare function probeGroup(ip: string, host: string, group: number, timeoutMs?: number, port?: number): Promise<ProbeResult>;
 export declare function inspectCertificate(ip: string, host: string, timeoutMs?: number, port?: number): Promise<CertInfo>;
+export declare const P256_CA_CUTOFF: string;
+export declare function chainCas(leaf: import('node:tls').DetailedPeerCertificate, anchors?: Set<string>): ChainCa[];
+/** null = cannot tell (untrusted or private chain). */
+export declare function p256Status(cert: CertInfo | null): P256Status | null;
 export declare function buildReport(host: string, pq: Record<GroupName, ProbeResult>, cert: CertInfo | null, opts?: { lang?: 'en' | 'it' }): Report;
 export declare function detectProvider(ip: string, host: string, port?: number): Promise<Provider>;
 export declare function fromHeaders(h: Record<string, string | string[] | undefined>): Provider | undefined;

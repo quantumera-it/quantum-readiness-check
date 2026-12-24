@@ -7,7 +7,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { probeGroup, inspectCertificate, buildReport, GROUPS, parseTarget, isPublicIP, fromHeaders, fromNameservers, fromServer, guideUrl } from '../src/index.js';
+import { X509Certificate, createHash } from 'node:crypto';
+import { probeGroup, inspectCertificate, buildReport, chainCas, p256Status, GROUPS, parseTarget, isPublicIP, fromHeaders, fromNameservers, fromServer, guideUrl } from '../src/index.js';
 
 let dir;
 const certs = {};
@@ -83,6 +84,59 @@ test('grading', () => {
   assert.equal(buildReport('a.example', { ...pq, X25519MLKEM768: 'not_supported' }, cert).grade, 'D');
   assert.equal(buildReport('a.example', { ...pq, X25519MLKEM768: 'error', x25519: 'error' }, null).grade, 'F');
   assert.match(buildReport('a.example', pq, cert, { lang: 'it' }).summary, /Ottimo/);
+});
+
+// root (P-384) -> intermediate (given curve) -> leaf (P-256)
+function makeChain(name, intCurve) {
+  const p = path.join(dir, name);
+  const ossl = (...a) => execFileSync('openssl', a, { stdio: 'ignore' });
+  const newKey = (c) => ['-nodes', '-newkey', 'ec', '-pkeyopt', `ec_paramgen_curve:${c}`];
+  fs.writeFileSync(`${p}.ca`, 'basicConstraints=critical,CA:TRUE');
+  ossl('req', '-x509', ...newKey('secp384r1'), '-keyout', `${p}-root.key`, '-out', `${p}-root.crt`, '-days', '900', '-subj', '/CN=Test Root');
+  ossl('req', ...newKey(intCurve), '-keyout', `${p}-int.key`, '-out', `${p}-int.csr`, '-subj', '/CN=Test Intermediate');
+  ossl('x509', '-req', '-in', `${p}-int.csr`, '-CA', `${p}-root.crt`, '-CAkey', `${p}-root.key`, '-CAcreateserial', '-days', '800', '-extfile', `${p}.ca`, '-out', `${p}-int.crt`);
+  ossl('req', ...newKey('prime256v1'), '-keyout', `${p}.key`, '-out', `${p}.csr`, '-subj', '/CN=test.example');
+  ossl('x509', '-req', '-in', `${p}.csr`, '-CA', `${p}-int.crt`, '-CAkey', `${p}-int.key`, '-CAcreateserial', '-days', '30', '-out', `${p}.crt`);
+  const read = (s) => fs.readFileSync(`${p}${s}`, 'utf8');
+  return { key: read('.key'), cert: read('.crt') + read('-int.crt') + read('-root.crt'), root: read('-root.crt'), int: read('-int.crt') };
+}
+
+test('certificate chain: CA keys, leaf excluded', async () => {
+  const bad = (await scan(makeChain('p256', 'prime256v1'))).cert;
+  assert.deepEqual(bad.chain.map((c) => [c.name, c.curve]), [['Test Intermediate', 'prime256v1'], ['Test Root', 'secp384r1']]);
+  const ok = (await scan(makeChain('p384', 'secp384r1'))).cert;
+  assert.equal(ok.curve, 'prime256v1'); // the leaf key does not count
+  assert.ok(ok.chain.every((c) => c.curve === 'secp384r1'));
+  // self-signed private chains are not covered by the browser block
+  assert.equal(p256Status(bad), null);
+  assert.equal(p256Status({ ...bad, trusted: true }).ca, 'Test Intermediate');
+  assert.equal(p256Status({ ...ok, trusted: true }).ca, null);
+});
+
+test('chain stops at the first trusted root (cross-certificates beyond it are ignored)', () => {
+  const { root, int } = makeChain('cross', 'secp384r1');
+  const node = (pem, issuerCertificate) => {
+    const x = new X509Certificate(pem);
+    return { raw: x.raw, fingerprint256: x.fingerprint256, subject: { CN: x.subject }, issuerCertificate };
+  };
+  const old = node(certs.ec.cert); // a P-256 root that cross-signs the P-384 one
+  const leaf = { fingerprint256: 'leaf', issuerCertificate: node(int, node(root, old)) };
+  const anchor = createHash('sha256').update(new X509Certificate(root).publicKey.export({ type: 'spki', format: 'der' })).digest('hex');
+  assert.equal(chainCas(leaf, new Set()).length, 3);
+  assert.equal(chainCas(leaf, new Set([anchor])).length, 2);
+});
+
+test('P-256 CA finding', () => {
+  const pq = { X25519MLKEM768: 'supported', SecP256r1MLKEM768: 'not_supported', X25519Kyber768Draft00: 'not_supported', x25519: 'supported' };
+  const base = { protocol: 'TLSv1.3', keyType: 'EC', curve: 'prime256v1', keyBits: null, trusted: true, hostnameMatch: true, daysLeft: 60 };
+  const ca = (curve) => [{ name: 'Some CA', keyType: 'EC', keyBits: null, curve }];
+  const level = (cert) => buildReport('a.example', pq, cert).findings.find((f) => f.id === 'cert-p256')?.level;
+  assert.equal(level({ ...base, chain: ca('prime256v1'), validTo: '2027-03-15T00:00:00Z' }), 'bad');
+  assert.equal(level({ ...base, chain: ca('prime256v1'), validTo: '2027-03-14T23:59:59Z' }), 'warn');
+  assert.equal(level({ ...base, chain: ca('secp384r1'), validTo: '2027-05-01T00:00:00Z' }), 'good');
+  assert.equal(level({ ...base, trusted: false, chain: ca('prime256v1'), validTo: '2027-05-01T00:00:00Z' }), undefined);
+  assert.equal(level({ ...base, validTo: '2027-05-01T00:00:00Z' }), undefined);
+  assert.equal(buildReport('a.example', pq, { ...base, chain: ca('prime256v1'), validTo: '2027-05-01T00:00:00Z' }).grade, 'A');
 });
 
 test('input validation blocks SSRF targets', () => {

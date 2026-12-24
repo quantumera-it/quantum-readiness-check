@@ -13,7 +13,7 @@
 import net from 'node:net';
 import tls from 'node:tls';
 import dns from 'node:dns/promises';
-import { randomBytes, X509Certificate } from 'node:crypto';
+import { createHash, randomBytes, X509Certificate } from 'node:crypto';
 
 /** TLS NamedGroup code points (IANA). */
 export const GROUPS = Object.freeze({
@@ -222,6 +222,67 @@ export function probeGroup(ip, host, group, timeoutMs = 6000, port = 443) {
   });
 }
 
+// ---------- Certificate chain: P-256 CAs ----------
+
+/** From this moment Chrome, Edge and Firefox reject public chains that contain an ECDSA P-256 CA key. */
+export const P256_CA_CUTOFF = '2027-03-15T00:00:00Z';
+
+const spkiHash = (x) => createHash('sha256').update(x.publicKey.export({ type: 'spki', format: 'der' })).digest('hex');
+let anchorCache;
+/** Keys of the public roots bundled with Node (Mozilla's list). */
+function publicAnchors() {
+  if (!anchorCache) {
+    anchorCache = new Set();
+    for (const pem of tls.rootCertificates) {
+      try {
+        anchorCache.add(spkiHash(new X509Certificate(pem)));
+      } catch {
+        // unreadable root: skip it
+      }
+    }
+  }
+  return anchorCache;
+}
+
+/**
+ * CAs above the site certificate, from the issuer up to the root (the leaf is excluded).
+ * Stops at the first public root: a cross-certificate sent beyond that point is not
+ * needed by browsers to trust the site.
+ * @param {import('node:tls').DetailedPeerCertificate} leaf from getPeerCertificate(true)
+ * @param {Set<string>} [anchors] SHA-256 hashes of trusted root public keys (SPKI)
+ */
+export function chainCas(leaf, anchors = publicAnchors()) {
+  const out = [];
+  let prev = leaf;
+  let cur = leaf.issuerCertificate;
+  while (cur?.raw && cur !== prev && cur.fingerprint256 !== prev.fingerprint256 && out.length < 10) {
+    const x = new X509Certificate(cur.raw);
+    const d = x.publicKey.asymmetricKeyDetails ?? {};
+    const name = cur.subject?.CN ?? cur.subject?.OU ?? cur.subject?.O ?? 'CA';
+    out.push({
+      name: String(name).slice(0, 100),
+      keyType: (x.publicKey.asymmetricKeyType ?? 'unknown').toUpperCase(),
+      keyBits: d.modulusLength ?? null,
+      curve: d.namedCurve ?? null,
+    });
+    if (anchors.has(spkiHash(x))) break;
+    prev = cur;
+    cur = cur.issuerCertificate;
+  }
+  return out;
+}
+
+/**
+ * Is the site affected by the browser block on P-256 CAs?
+ * @returns {{ ca: string|null, validAtCutoff: boolean } | null} null = cannot tell
+ *   (untrusted or private chain: the block only covers public CAs)
+ */
+export function p256Status(cert) {
+  if (!cert?.trusted || !cert.chain?.length) return null;
+  const ca = cert.chain.find((c) => c.curve === 'prime256v1');
+  return { ca: ca?.name ?? null, validAtCutoff: !!cert.validTo && Date.parse(cert.validTo) >= Date.parse(P256_CA_CUTOFF) };
+}
+
 // ---------- Certificate inspection (full handshake) ----------
 
 /**
@@ -243,7 +304,7 @@ export function inspectCertificate(ip, host, timeoutMs = 8000, port = 443) {
     sock.once('secureConnect', () => {
       clearTimeout(timer);
       try {
-        const peer = sock.getPeerCertificate(false);
+        const peer = sock.getPeerCertificate(true);
         const x = peer?.raw ? new X509Certificate(peer.raw) : null;
         const pk = x?.publicKey;
         const details = pk?.asymmetricKeyDetails ?? {};
@@ -262,6 +323,7 @@ export function inspectCertificate(ip, host, timeoutMs = 8000, port = 443) {
           daysLeft: validTo ? Math.floor((validTo.getTime() - Date.now()) / 86400000) : null,
           trusted: sock.authorized,
           hostnameMatch: peer?.raw ? tls.checkServerIdentity(host, peer) === undefined : false,
+          chain: peer?.raw ? chainCas(peer) : [],
         });
       } catch (e) {
         reject(e);
