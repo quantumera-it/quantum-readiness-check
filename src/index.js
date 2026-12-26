@@ -5,7 +5,7 @@
  *
  * Copyright (c) 2026 Quantumera (https://quantumera.it). MIT License.
  */
-import { GROUPS, parseTarget, resolvePublic, probeGroup, inspectCertificates } from './tls-probe.js';
+import { parseTarget, resolvePublic, probeServer } from './tls-probe.js';
 import { detectProvider, guideUrl } from './hosting.js';
 import { buildReport } from './report.js';
 
@@ -23,17 +23,14 @@ export async function runCheck(input, opts = {}) {
   const { host, port } = parseTarget(input, opts);
   const ip = await resolvePublic(host, opts);
   const timeoutMs = opts.timeoutMs ?? 6000;
-  const names = Object.keys(GROUPS);
-  const [probes, cert, provider] = await Promise.all([
-    Promise.all(names.map((n) => probeGroup(ip, host, GROUPS[n], timeoutMs, port))),
-    inspectCertificates(ip, host, timeoutMs + 2000, port).catch(() => null),
+  const [{ cert, ...probes }, provider] = await Promise.all([
+    probeServer(ip, host, port, timeoutMs),
     opts.detectHosting === false ? undefined : detectProvider(ip, host, port).catch(() => undefined),
   ]);
-  const pq = Object.fromEntries(names.map((n, i) => [n, probes[i]]));
-  const report = buildReport(host, pq, cert, opts);
+  const report = buildReport(host, probes, cert, opts);
   if (provider) {
     report.provider = provider;
-    if (!report.hybridPq) report.guide = guideUrl(provider);
+    if (report.grade !== '?' && !report.browserPq) report.guide = guideUrl(provider);
   }
   return report;
 }
