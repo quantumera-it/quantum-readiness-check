@@ -106,8 +106,7 @@ export function buildReport(host, probes, cert, opts = {}) {
     return done(status, 0, '?');
   };
 
-  // Only TLS 1.0/1.1 is a real fail, but only if the server explicitly refused the newer versions
-  if (!cert && !tls13 && (!oldTls || pq.x25519 !== 'not_supported')) return ungraded('unreachable', t.unreachable);
+  if (!cert && !tls13 && (!oldTls || pq.X25519MLKEM768 === 'error')) return ungraded('unreachable', t.unreachable);
 
   // 1. Key exchange, as a current browser gets it: protects against "harvest now, decrypt later"
   let score = 0;
@@ -133,12 +132,13 @@ export function buildReport(host, probes, cert, opts = {}) {
     score += 15;
     findings.push(finding('tls13', 'good', t.tls13));
   } else {
-    findings.push(finding('tls13', 'bad', t.noTls13(cert?.protocol ?? (oldTls || undefined))));
+    findings.push(finding('tls13', 'bad', t.noTls13(cert?.protocol)));
   }
   if (oldTls) findings.push(finding('tls-old', 'warn', t.tlsOld(oldTls === 'TLSv1' ? 'TLS 1.0' : 'TLS 1.1')));
 
   // 3. Certificate (signature): no public CA issues PQC Web certificates yet
-  if (!cert && tls13) return ungraded('cert-unknown', t.certUnknown);
+  // Without the certificate we cannot even tell whether the server speaks TLS 1.2: never an F
+  if (!cert) return ungraded('cert-unknown', t.certUnknown);
   if (cert) {
     const k = cert.keyType;
     const desc = (k === 'RSA' ? `RSA ${cert.keyBits ?? ''} bit` : k === 'EC' ? `ECDSA ${cert.curve ?? ''}` : k).trim();

@@ -492,11 +492,14 @@ const ONLY_KEY = {
  * @returns {Promise<import('../index').CertInfo>}
  */
 export async function inspectCertificates(ip, host, timeoutMs = 8000, port = 443) {
-  const [main, ec, rsa] = await Promise.all([
-    inspectCertificate(ip, host, timeoutMs, port),
+  const [any, ec, rsa] = await Promise.all([
+    inspectCertificate(ip, host, timeoutMs, port).catch((e) => e),
     inspectCertificate(ip, host, timeoutMs, port, 'EC').catch(() => null),
     inspectCertificate(ip, host, timeoutMs, port, 'RSA').catch(() => null),
   ]);
+  // If the normal connection drops but one of the other two works, use that one
+  const main = any instanceof Error ? (ec ?? rsa) : any;
+  if (!main) throw any;
   const others = [ec, rsa].filter((c, i) => c && c.keyType === ['EC', 'RSA'][i] && c.keyType !== main.keyType);
   return others.length ? { ...main, others } : main;
 }

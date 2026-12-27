@@ -119,8 +119,26 @@ test('old TLS versions', async () => {
   assert.equal((await scan(old)).oldTls, 'TLSv1.1');
   assert.equal((await scan({ ...old, maxVersion: 'TLSv1' })).oldTls, 'TLSv1');
   assert.equal((await scan(certs.rsa)).oldTls, false);
-  // nothing newer than TLS 1.1: a real fail, not "no grade"
-  assert.equal((await scan({ ...old, maxVersion: 'TLSv1.1' })).report.grade, 'F');
+  // the certificate cannot be read: no grade
+  assert.equal((await scan({ ...old, maxVersion: 'TLSv1.1' })).report.status, 'cert-unknown');
+});
+
+test('certificate read even if the normal connection drops', async () => {
+  const srv = tls.createServer(certs.rsa, (s) => s.end());
+  srv.on('tlsClientError', () => {});
+  await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+  // drops the first connection, as servers with a connection limit do
+  let n = 0;
+  const gate = net.createServer((c) => {
+    c.on('error', () => {});
+    if (n++ === 0) return c.destroy();
+    const up = net.connect(srv.address().port, '127.0.0.1');
+    up.on('error', () => c.destroy());
+    c.pipe(up).pipe(c);
+  });
+  await new Promise((r) => gate.listen(0, '127.0.0.1', r));
+  const cert = await inspectCertificates('127.0.0.1', 'test.example', 2000, gate.address().port).finally(() => (gate.close(), srv.close()));
+  assert.equal(cert.keyType, 'RSA');
 });
 
 test('unresponsive or non-TLS servers get no grade', async () => {
