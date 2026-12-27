@@ -2,13 +2,14 @@
 // Needs the `openssl` command to create throwaway certificates.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
+import net from 'node:net';
 import tls from 'node:tls';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { X509Certificate, createHash } from 'node:crypto';
-import { probeGroup, inspectCertificate, inspectCertificates, buildReport, chainCas, p256Status, GROUPS, parseTarget, isPublicIP, fromHeaders, fromNameservers, fromServer, guideUrl } from '../src/index.js';
+import { probeServer, completeChain, inspectCertificate, inspectCertificates, buildReport, chainCas, p256Status, parseTarget, isPublicIP, fromHeaders, fromNameservers, fromServer, guideUrl } from '../src/index.js';
 
 let dir;
 const certs = {};
@@ -38,11 +39,8 @@ async function scan(opts) {
   await new Promise((r) => srv.listen(0, '127.0.0.1', r));
   const { port } = srv.address();
   try {
-    const names = Object.keys(GROUPS);
-    const res = await Promise.all(names.map((n) => probeGroup('127.0.0.1', 'test.example', GROUPS[n], 3000, port)));
-    const pq = Object.fromEntries(names.map((n, i) => [n, res[i]]));
-    const cert = await inspectCertificate('127.0.0.1', 'test.example', 3000, port).catch(() => null);
-    return { pq, cert, report: buildReport('test.example', pq, cert) };
+    const { cert, ...probes } = await probeServer('127.0.0.1', 'test.example', port, 1500);
+    return { ...probes, cert, report: buildReport('test.example', probes, cert) };
   } finally {
     srv.close();
   }
@@ -56,6 +54,8 @@ test('hybrid PQ + ECDSA server', { skip: !mlkemAvailable && 'Node/OpenSSL withou
   assert.equal(cert.keyType, 'EC');
   assert.equal(report.hybridPq, true);
   assert.ok(report.findings.some((f) => f.id === 'kex-pq'));
+  // self-signed: post-quantum, but the grade cannot exceed D
+  assert.deepEqual([report.browserPq, report.grade, report.score, cert.problem], [true, 'D', 49, 'self-signed']);
 });
 
 test('classical only + RSA server', async () => {
@@ -82,21 +82,90 @@ test('grading', () => {
   const pq = { X25519MLKEM768: 'supported', SecP256r1MLKEM768: 'not_supported', X25519Kyber768Draft00: 'not_supported', x25519: 'supported' };
   assert.equal(buildReport('a.example', pq, cert).grade, 'A');
   assert.equal(buildReport('a.example', { ...pq, X25519MLKEM768: 'not_supported' }, cert).grade, 'D');
-  assert.equal(buildReport('a.example', { ...pq, X25519MLKEM768: 'error', x25519: 'error' }, null).grade, 'F');
+  assert.equal(buildReport('a.example', { ...pq, X25519MLKEM768: 'error', x25519: 'error' }, null).grade, '?');
   assert.match(buildReport('a.example', pq, cert, { lang: 'it' }).summary, /Ottimo/);
 });
 
+test('grading: what a current browser gets', () => {
+  const cert = { protocol: 'TLSv1.3', keyType: 'EC', curve: 'prime256v1', keyBits: null, trusted: true, hostnameMatch: true, problem: null, daysLeft: 60 };
+  const S = 'supported';
+  const g = (probes, c = cert) => {
+    const r = buildReport('a.example', probes, c);
+    return [r.grade, r.score, r.status];
+  };
+  assert.deepEqual(g({ pq: { X25519MLKEM768: S }, browser: 'X25519MLKEM768' }), ['A', 100, 'pq']);
+  assert.deepEqual(g({ pq: { X25519MLKEM768: S }, browser: null }), ['A', 100, 'pq']);
+  assert.deepEqual(g({ pq: { X25519MLKEM768: S }, browser: 'x25519' }), ['C', 65, 'pq-unused']);
+  assert.deepEqual(g({ pq: { SecP384r1MLKEM1024: S }, browser: 'x25519' }), ['C', 65, 'pq-unused']);
+  assert.deepEqual(g({ pq: { X25519Kyber768Draft00: S }, browser: 'x25519' }), ['D', 45, 'classic']);
+  assert.deepEqual(g({ pq: { X25519MLKEM768: 'error', x25519: S }, browser: null }), ['?', 0, 'kex-unknown']);
+  assert.deepEqual(g({ pq: { X25519MLKEM768: S }, browser: 'X25519MLKEM768' }, null), ['?', 0, 'cert-unknown']);
+  const pq = { pq: { X25519MLKEM768: S }, browser: 'X25519MLKEM768' };
+  for (const problem of ['expired', 'not-yet', 'name', 'self-signed', 'untrusted']) assert.deepEqual(g(pq, { ...cert, trusted: false, problem }), ['D', 49, 'pq-badcert']);
+  assert.deepEqual(g(pq, { ...cert, trusted: false, problem: 'incomplete' }), ['A', 90, 'pq']);
+});
+
+test('hybrid groups that browsers do not offer', { skip: !mlkemAvailable }, async () => {
+  for (const [hybrid, fallback, picked] of [['SecP256r1MLKEM768', 'X25519', 'x25519'], ['SecP384r1MLKEM1024', 'P-256', 'secp256r1']]) {
+    const { pq, browser, report } = await scan({ ...certs.ec, ecdhCurve: `${hybrid}:${fallback}` });
+    assert.equal(pq[hybrid], 'supported');
+    assert.equal(browser, picked);
+    assert.deepEqual([report.hybridPq, report.browserPq, report.status], [true, false, 'pq-unused']);
+  }
+});
+
+test('old TLS versions', async () => {
+  const old = { ...certs.rsa, minVersion: 'TLSv1', ciphers: 'DEFAULT:@SECLEVEL=0' };
+  assert.equal((await scan(old)).oldTls, 'TLSv1.1');
+  assert.equal((await scan({ ...old, maxVersion: 'TLSv1' })).oldTls, 'TLSv1');
+  assert.equal((await scan(certs.rsa)).oldTls, false);
+  // the certificate cannot be read: no grade
+  assert.equal((await scan({ ...old, maxVersion: 'TLSv1.1' })).report.status, 'cert-unknown');
+});
+
+test('certificate read even if the normal connection drops', async () => {
+  const srv = tls.createServer(certs.rsa, (s) => s.end());
+  srv.on('tlsClientError', () => {});
+  await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+  // drops the first connection, as servers with a connection limit do
+  let n = 0;
+  const gate = net.createServer((c) => {
+    c.on('error', () => {});
+    if (n++ === 0) return c.destroy();
+    const up = net.connect(srv.address().port, '127.0.0.1');
+    up.on('error', () => c.destroy());
+    c.pipe(up).pipe(c);
+  });
+  await new Promise((r) => gate.listen(0, '127.0.0.1', r));
+  const cert = await inspectCertificates('127.0.0.1', 'test.example', 2000, gate.address().port).finally(() => (gate.close(), srv.close()));
+  assert.equal(cert.keyType, 'RSA');
+});
+
+test('unresponsive or non-TLS servers get no grade', async () => {
+  for (const onData of [() => {}, (c) => c.end('HTTP/1.1 400 Bad Request\r\n\r\n')]) {
+    const srv = net.createServer((c) => {
+      c.on('error', () => {});
+      c.once('data', () => onData(c));
+    });
+    await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+    const { cert, ...probes } = await probeServer('127.0.0.1', 'test.example', srv.address().port, 300).finally(() => srv.close());
+    const r = buildReport('test.example', probes, cert);
+    assert.deepEqual([r.grade, r.status], ['?', 'unreachable']);
+  }
+});
+
 // root (P-384) -> intermediate (given curve) -> leaf (P-256)
-function makeChain(name, intCurve) {
+function makeChain(name, intCurve, leafExt = '') {
   const p = path.join(dir, name);
   const ossl = (...a) => execFileSync('openssl', a, { stdio: 'ignore' });
   const newKey = (c) => ['-nodes', '-newkey', 'ec', '-pkeyopt', `ec_paramgen_curve:${c}`];
   fs.writeFileSync(`${p}.ca`, 'basicConstraints=critical,CA:TRUE');
+  fs.writeFileSync(`${p}.ee`, leafExt || 'basicConstraints=CA:FALSE');
   ossl('req', '-x509', ...newKey('secp384r1'), '-keyout', `${p}-root.key`, '-out', `${p}-root.crt`, '-days', '900', '-subj', '/CN=Test Root');
   ossl('req', ...newKey(intCurve), '-keyout', `${p}-int.key`, '-out', `${p}-int.csr`, '-subj', '/CN=Test Intermediate');
   ossl('x509', '-req', '-in', `${p}-int.csr`, '-CA', `${p}-root.crt`, '-CAkey', `${p}-root.key`, '-CAcreateserial', '-days', '800', '-extfile', `${p}.ca`, '-out', `${p}-int.crt`);
   ossl('req', ...newKey('prime256v1'), '-keyout', `${p}.key`, '-out', `${p}.csr`, '-subj', '/CN=test.example');
-  ossl('x509', '-req', '-in', `${p}.csr`, '-CA', `${p}-int.crt`, '-CAkey', `${p}-int.key`, '-CAcreateserial', '-days', '30', '-out', `${p}.crt`);
+  ossl('x509', '-req', '-in', `${p}.csr`, '-CA', `${p}-int.crt`, '-CAkey', `${p}-int.key`, '-CAcreateserial', '-days', '30', '-extfile', `${p}.ee`, '-out', `${p}.crt`);
   const read = (s) => fs.readFileSync(`${p}${s}`, 'utf8');
   return { key: read('.key'), cert: read('.crt') + read('-int.crt') + read('-root.crt'), root: read('-root.crt'), int: read('-int.crt') };
 }
@@ -111,6 +180,20 @@ test('certificate chain: CA keys, leaf excluded', async () => {
   assert.equal(p256Status(bad), null);
   assert.equal(p256Status({ ...bad, trusted: true }).ca, 'Test Intermediate');
   assert.equal(p256Status({ ...ok, trusted: true }).ca, null);
+});
+
+test('incomplete chain: completed only up to a known root', async () => {
+  const a = makeChain('aia', 'secp384r1', 'authorityInfoAccess=caIssuers;URI:http://ca.example/int.crt');
+  const b = makeChain('other', 'secp384r1');
+  const x = (pem) => new X509Certificate(pem);
+  const leaf = x(a.cert);
+  let asked;
+  const get = async (u) => ((asked = u), x(a.int));
+  assert.deepEqual((await completeChain([leaf], [x(a.root)], get)).map((c) => c.name), ['Test Intermediate', 'Test Root']);
+  assert.equal(asked, 'http://ca.example/int.crt');
+  assert.equal(await completeChain([leaf], [x(b.root)], get), null); // unknown root
+  assert.equal(await completeChain([leaf], [x(a.root)], async () => x(b.int)), null); // wrong intermediate
+  assert.equal(await completeChain([leaf], [x(a.root)], async () => null), null); // not downloadable
 });
 
 test('chain stops at the first trusted root (cross-certificates beyond it are ignored)', () => {

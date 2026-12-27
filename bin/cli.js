@@ -16,7 +16,7 @@ Checks whether a website accepts hybrid post-quantum TLS key exchange
 Options:
   --json              print the full report as JSON
   --lang <en|it>      language of findings (default: en)
-  --fail-under <A-F>  exit with code 1 if any grade is worse (useful in CI)
+  --fail-under <A-F>  exit with code 1 if any grade is worse or missing (useful in CI)
   --timeout <ms>      per-probe timeout (default: 6000)
   --allow-private     allow IPs, private addresses and ports other than 443
   --no-hosting        skip CDN / hosting detection
@@ -58,7 +58,7 @@ if (failUnder && !ORDER.includes(failUnder)) {
 const color = process.stdout.isTTY && !process.env.NO_COLOR;
 const c = (code, s) => (color ? `\x1b[${code}m${s}\x1b[0m` : s);
 const ICON = { good: c(32, '✔'), warn: c(33, '!'), bad: c(31, '✘') };
-const GRADE_COLOR = { A: 32, B: 32, C: 33, D: 31, F: 31 };
+const GRADE_COLOR = { A: 32, B: 32, C: 33, D: 31, F: 31, '?': 33 };
 
 let exit = 0;
 const results = [];
@@ -71,13 +71,14 @@ for (const d of domains) {
       detectHosting: !o['no-hosting'],
     });
     results.push(r);
-    if (failUnder && ORDER.indexOf(r.grade) > ORDER.indexOf(failUnder)) exit = 1;
+    if (failUnder && (r.grade === '?' || ORDER.indexOf(r.grade) > ORDER.indexOf(failUnder))) exit = 1;
     if (o.json) continue;
-    console.log(`\n${c(1, r.host)}  ${c(GRADE_COLOR[r.grade], c(1, `Grade ${r.grade}`))} (${r.score}/100)`);
+    console.log(`\n${c(1, r.host)}  ${c(GRADE_COLOR[r.grade], c(1, r.grade === '?' ? 'No grade' : `Grade ${r.grade}`))}${r.grade === '?' ? '' : ` (${r.score}/100)`}`);
     console.log(`  ${r.summary}`);
     for (const f of r.findings) console.log(`  ${ICON[f.level]} ${f.title}`);
     const groups = Object.entries(r.pq).map(([g, v]) => `${g}=${v}`).join('  ');
     console.log(c(2, `  groups: ${groups}`));
+    if (r.browser) console.log(c(2, `  with a current browser: ${r.browser}`));
     if (r.cert) console.log(c(2, `  tls: ${[r.cert.protocol, r.cert.cipher, r.cert.keyExchange && `kex=${r.cert.keyExchange}`].filter(Boolean).join(' ')}`));
     if (r.provider && r.provider.id !== 'unknown') console.log(c(2, `  runs on: ${r.provider.name} (via ${r.provider.via})`));
     if (r.guide) console.log(`  How to fix: ${r.guide}`);

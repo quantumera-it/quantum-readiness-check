@@ -1,11 +1,26 @@
 export declare const GROUPS: {
   readonly X25519MLKEM768: 0x11ec;
   readonly SecP256r1MLKEM768: 0x11eb;
+  readonly SecP384r1MLKEM1024: 0x11ed;
   readonly X25519Kyber768Draft00: 0x6399;
   readonly x25519: 0x001d;
 };
 export type GroupName = keyof typeof GROUPS;
 export type ProbeResult = 'supported' | 'not_supported' | 'error';
+/** Highest obsolete TLS version accepted; false = refused, null = could not tell. */
+export type OldTls = 'TLSv1.1' | 'TLSv1' | false | null;
+/** 'incomplete' = missing intermediate, but the chain leads to a public root. */
+export type CertProblem = 'expired' | 'not-yet' | 'name' | 'self-signed' | 'untrusted' | 'incomplete';
+export type Status = 'pq' | 'pq-badcert' | 'pq-unused' | 'classic' | 'classic-badcert' | 'unreachable' | 'kex-unknown' | 'cert-unknown';
+export type FirstReply = { kind: 'hello'; version: number; hrr: boolean; group: number | null } | { kind: 'refused' | 'invalid' };
+
+export interface Probes {
+  pq: Partial<Record<GroupName, ProbeResult>>;
+  /** Group the server picks with a current browser, 'refused' if it refuses TLS 1.3, null if not verified. */
+  browser?: string | null;
+  oldTls?: OldTls;
+}
+
 export type Level = 'good' | 'warn' | 'bad';
 
 export interface CertInfo {
@@ -20,6 +35,8 @@ export interface CertInfo {
   daysLeft: number | null;
   trusted: boolean;
   hostnameMatch: boolean;
+  /** Why browsers would not accept it; null = valid. */
+  problem?: CertProblem | null;
   /** CAs above the site certificate, from the issuer up to the root. */
   chain: ChainCa[];
   /** Second certificate, when the server has both an RSA and an ECDSA one. */
@@ -59,13 +76,19 @@ export interface Finding {
 export interface Report {
   host: string;
   checkedAt: string;
-  /** 0-100 */
+  /** 0-100 (0 when there is no grade) */
   score: number;
-  grade: 'A' | 'B' | 'C' | 'D' | 'F';
-  /** true if X25519MLKEM768 or SecP256r1MLKEM768 is accepted */
+  /** '?' = the site could not be read or verified: not a fail */
+  grade: 'A' | 'B' | 'C' | 'D' | 'F' | '?';
+  status: Status;
+  /** true if any hybrid ML-KEM group is accepted */
   hybridPq: boolean;
+  /** true if a current browser really gets post-quantum key exchange */
+  browserPq: boolean;
   summary: string;
-  pq: Record<GroupName, ProbeResult>;
+  pq: Partial<Record<GroupName, ProbeResult>>;
+  browser: string | null;
+  oldTls: OldTls;
   cert: CertInfo | null;
   findings: Finding[];
   provider?: Provider;
@@ -91,16 +114,25 @@ export declare function parseTarget(input: string, opts?: { allowPrivate?: boole
 export declare function normalizeHost(input: string): string;
 export declare function isPublicIP(ip: string): boolean;
 export declare function resolvePublic(host: string, opts?: { allowPrivate?: boolean }): Promise<string>;
-export declare function buildClientHello(host: string, groups: number[]): Buffer;
+export declare function buildClientHello(host: string, groups: number[], shares?: [group: number, key: Buffer][]): Buffer;
+export declare function buildBrowserHello(host: string): Buffer;
+export declare function buildOldTlsHello(host: string): Buffer;
+export declare function parseFirstReply(buf: Buffer): FirstReply | null;
 export declare function parseServerResponse(buf: Buffer, group: number): ProbeResult | null;
 export declare function probeGroup(ip: string, host: string, group: number, timeoutMs?: number, port?: number): Promise<ProbeResult>;
+export declare function probeBrowser(ip: string, host: string, timeoutMs?: number, port?: number): Promise<string | null>;
+export declare function probeOldTls(ip: string, host: string, timeoutMs?: number, port?: number): Promise<OldTls>;
+export declare function probeServer(ip: string, host: string, port?: number, timeoutMs?: number): Promise<Probes & { cert: CertInfo | null }>;
+export declare function certRejected(cert: CertInfo): boolean;
+/** CAs up to a public root after downloading the missing intermediates, or null. */
+export declare function completeChain(sent: import('node:crypto').X509Certificate[], roots?: import('node:crypto').X509Certificate[], fetchCa?: (url: string) => Promise<import('node:crypto').X509Certificate | null>): Promise<ChainCa[] | null>;
 export declare function inspectCertificate(ip: string, host: string, timeoutMs?: number, port?: number, only?: 'EC' | 'RSA'): Promise<CertInfo>;
 export declare function inspectCertificates(ip: string, host: string, timeoutMs?: number, port?: number): Promise<CertInfo>;
 export declare const P256_CA_CUTOFF: string;
 export declare function chainCas(leaf: import('node:tls').DetailedPeerCertificate, anchors?: Set<string>): ChainCa[];
 /** null = cannot tell (untrusted or private chain). */
 export declare function p256Status(cert: CertInfo | null): P256Status | null;
-export declare function buildReport(host: string, pq: Record<GroupName, ProbeResult>, cert: CertInfo | null, opts?: { lang?: 'en' | 'it' }): Report;
+export declare function buildReport(host: string, probes: Probes | Probes['pq'], cert: CertInfo | null, opts?: { lang?: 'en' | 'it' }): Report;
 export declare function detectProvider(ip: string, host: string, port?: number): Promise<Provider>;
 export declare function fromHeaders(h: Record<string, string | string[] | undefined>): Provider | undefined;
 export declare function fromNameservers(ns: string[]): Provider | undefined;
