@@ -5,7 +5,8 @@
  *
  * Copyright (c) 2026 Quantumera (https://quantumera.it). MIT License.
  */
-import { parseTarget, resolvePublic, probeServer } from './tls-probe.js';
+import net from 'node:net';
+import { InputError, parseTarget, probeSite, resolvePublicAll } from './tls-probe.js';
 import { detectProvider, guideUrl } from './hosting.js';
 import { buildReport } from './report.js';
 
@@ -21,11 +22,28 @@ export { buildReport } from './report.js';
  */
 export async function runCheck(input, opts = {}) {
   const { host, port } = parseTarget(input, opts);
-  const ip = await resolvePublic(host, opts);
+  let failed;
+  const first = await checkHost(host, port, opts).catch((e) => {
+    if (!(e instanceof InputError)) throw e;
+    failed = e;
+    return null;
+  });
+  if (first && first.status !== 'unreachable') return first;
+  // The name without www. often does not exist or does not answer: then the one with www. is tested, and report.host says so
+  if (!host.startsWith('www.') && !net.isIP(host)) {
+    const www = await checkHost(`www.${host}`, port, opts).catch(() => null);
+    if (www && www.grade !== '?') return www;
+  }
+  if (!first) throw failed;
+  return first;
+}
+
+async function checkHost(host, port, opts) {
+  const ips = await resolvePublicAll(host, opts);
   const timeoutMs = opts.timeoutMs ?? 6000;
   const [{ cert, ...probes }, provider] = await Promise.all([
-    probeServer(ip, host, port, timeoutMs),
-    opts.detectHosting === false ? undefined : detectProvider(ip, host, port).catch(() => undefined),
+    probeSite(ips, host, port, timeoutMs),
+    opts.detectHosting === false ? undefined : detectProvider(ips[0], host, port).catch(() => undefined),
   ]);
   const report = buildReport(host, probes, cert, opts);
   if (provider) {

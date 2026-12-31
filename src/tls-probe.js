@@ -16,7 +16,7 @@ import http from 'node:http';
 import net from 'node:net';
 import tls from 'node:tls';
 import dns from 'node:dns/promises';
-import { createHash, randomBytes, randomInt, X509Certificate } from 'node:crypto';
+import { createHash, generateKeyPairSync, randomBytes, randomInt, X509Certificate } from 'node:crypto';
 
 /** TLS NamedGroup code points (IANA). */
 export const GROUPS = Object.freeze({
@@ -105,10 +105,10 @@ export function isPublicIP(ip) {
  * Resolves a host and refuses it if ANY address is non-public (DNS rebinding guard).
  * Returns the first IPv4 address, or the first address.
  */
-export async function resolvePublic(host, opts = {}) {
+export async function resolvePublicAll(host, opts = {}) {
   if (net.isIP(host)) {
     if (!opts.allowPrivate && !isPublicIP(host)) throw new InputError('The domain points to a non-public address.');
-    return host;
+    return [host];
   }
   let addrs;
   try {
@@ -119,8 +119,10 @@ export async function resolvePublic(host, opts = {}) {
   if (!addrs.length) throw new InputError('The domain does not resolve (DNS).');
   if (!opts.allowPrivate && addrs.some((a) => !isPublicIP(a.address)))
     throw new InputError('The domain points to a non-public address.');
-  return (addrs.find((a) => a.family === 4) ?? addrs[0]).address;
+  return [...new Set([...addrs.filter((a) => a.family === 4), ...addrs.filter((a) => a.family !== 4)].map((a) => a.address))];
 }
+/** The address to test: the first IPv4, otherwise the first one. */
+export const resolvePublic = async (host, opts) => (await resolvePublicAll(host, opts))[0];
 
 // ---------- Minimal TLS 1.3 ClientHello ----------
 
@@ -179,11 +181,17 @@ function mlkem768PublicKey() {
   return out;
 }
 
+/**
+ * A real X25519 public key. 32 random bytes are not enough: most of the time they are not a point of the prime-order
+ * subgroup, and servers that check it (Dec 2026: Azure Front Door) refuse the connection.
+ */
+const x25519PublicKey = () => Buffer.from(generateKeyPairSync('x25519').publicKey.export({ format: 'jwk' }).x, 'base64url');
+
 /** ClientHello with the groups and key shares (X25519MLKEM768 and X25519) of a current browser. */
 export function buildBrowserHello(host) {
   return buildClientHello(host, [...BROWSER_GROUPS.keys()], [
-    [0x11ec, Buffer.concat([mlkem768PublicKey(), randomBytes(32)])],
-    [0x001d, randomBytes(32)],
+    [0x11ec, Buffer.concat([mlkem768PublicKey(), x25519PublicKey()])],
+    [0x001d, x25519PublicKey()],
   ]);
 }
 
@@ -303,6 +311,32 @@ export async function probeOldTls(ip, host, timeoutMs = 6000, port = 443) {
   return r.version === 0x0302 ? 'TLSv1.1' : r.version === 0x0301 ? 'TLSv1' : false;
 }
 
+/** How many more addresses are tested besides the first. */
+const MAX_NODES = 5;
+/**
+ * Tests the site, then the other addresses behind the same name with the two checks that decide the grade: a visitor can
+ * land on any of them, so one server left behind is enough for the site not to be protected. Silent addresses are not judged.
+ */
+export async function probeSite(ips, host, port = 443, timeoutMs = 6000) {
+  const main = await probeServer(ips[0], host, port, timeoutMs);
+  const rest = ips.slice(1, 1 + MAX_NODES);
+  if (!rest.length || !main.browser || !main.cert) return main;
+  const ms = Math.min(timeoutMs, 3000);
+  const isPq = (b) => b === 'X25519MLKEM768';
+  const others = await Promise.all(rest.map(async (ip) => {
+    const [first, cert] = await Promise.all([probeBrowser(ip, host, ms, port), inspectCertificate(ip, host, ms, port).catch(() => null)]);
+    // An answer that differs from the first server changes the grade: ask twice
+    const browser = first && isPq(first) !== isPq(main.browser) ? await probeBrowser(ip, host, ms, port) : first;
+    return { browser, cert };
+  }));
+  // A refusal means "classic" only if the server stops at TLS 1.2: with TLS 1.3 it refused our probe, not post-quantum
+  const read = [{ browser: main.browser, cert: main.cert }, ...others]
+    .filter((o) => o.browser && (o.browser !== 'refused' || (o.cert && o.cert.protocol !== 'TLSv1.3')))
+    .map((o) => o.browser);
+  const bad = certRejected(main.cert) ? undefined : others.find((o) => o.cert && certRejected(o.cert))?.cert;
+  return { ...main, cert: bad ?? main.cert, nodes: { tested: read.length, classic: read.filter((b) => !isPq(b)).length } };
+}
+
 /**
  * Runs every TLS probe on a server. Missing answers that matter for the grade are retried once.
  * @returns {Promise<import('../index').Probes & { cert: import('../index').CertInfo | null }>}
@@ -313,6 +347,8 @@ export async function probeServer(ip, host, port = 443, timeoutMs = 6000) {
   const retryMs = Math.min(timeoutMs, 4000);
   let [browser, X25519MLKEM768, x25519, cert] = await Promise.all([probeBrowser(ip, host, timeoutMs, port), group('X25519MLKEM768'), group('x25519'), certs()]);
   const only12 = () => !!cert && cert.protocol !== 'TLSv1.3' && browser !== 'X25519MLKEM768' && x25519 !== 'supported' && X25519MLKEM768 !== 'supported';
+  // It refuses the browser-like hello but accepts X25519MLKEM768 alone: the two answers do not add up, ask again
+  if (browser === 'refused' && X25519MLKEM768 === 'supported') browser = null;
   if (!only12() && (!cert || !browser || X25519MLKEM768 === 'error')) {
     [browser, X25519MLKEM768, x25519, cert] = await Promise.all([
       browser ?? probeBrowser(ip, host, retryMs, port),

@@ -5,11 +5,12 @@
  *   55  post-quantum key exchange as a current browser gets it: the server picks X25519MLKEM768
  *       (20 if a hybrid group is accepted but browsers still get classical key exchange;
  *        0 for the obsolete X25519Kyber768Draft00)
+ *       (also 20 if the name has several addresses and at least one still gets classical key exchange)
  *   15  TLS 1.3
  *   10-15 certificate key (classical; stronger keys get 15)
  *   10  valid certificate for the hostname, with a complete chain
  *    5  certificate not about to expire (>= 15 days)
- * An invalid certificate (expired, wrong name, self-signed, unknown CA) caps the grade at D.
+ * An incomplete chain caps the grade at B. An invalid certificate (expired, wrong name, self-signed, unknown CA) caps the grade at D.
  * No grade ('?') when the site cannot be read, or when a check that decides the grade got no answer twice.
  * A P-256 CA in the chain and TLS 1.0/1.1 are reported as findings but do not change the grade.
  * Grades: A >= 85, B >= 70, C >= 50, D >= 30, F < 30.
@@ -28,6 +29,8 @@ const T = {
     certP256Ok: ['No P-256 CA in the certificate chain', 'The Chrome, Edge and Firefox block on CAs with an ECDSA P-256 key (15 March 2027) does not affect this certificate.'],
     unreachable: ['Website not analysed', 'Could not complete an HTTPS connection. This is not a fail: the website may be down, have no HTTPS or block automated checks.'],
     kexUnknown: ['Post-quantum key exchange not verified', 'The server responds, but not to the X25519MLKEM768 test. A firewall may be blocking larger TLS messages, or the server may be slow.'],
+    kexSilent: ['Post-quantum key exchange not verified', 'The server knows post-quantum, but did not respond to the test made as a current browser. A firewall may be blocking larger TLS messages, or the server may be slow.'],
+    kexPartial: (n) => ['Post-quantum enabled on only some of the servers', `${n.tested} addresses of the same website tested: ${n.classic} still ${n.classic === 1 ? 'uses' : 'use'} classical key exchange with current browsers. A visitor can land on any of them: the configuration must be the same on all.`],
     certUnknown: ['Certificate not read', 'The server responds, but the connection to read the certificate could not be completed.'],
     kexPq: ['Hybrid post-quantum key exchange enabled', 'The server uses X25519MLKEM768 (ML-KEM, FIPS 203) with current browsers. Traffic is protected against "harvest now, decrypt later".'],
     kexNotPreferred: (b) => ['Post-quantum available, but browsers do not use it', `The server accepts X25519MLKEM768, but with a current browser it picks ${b}, the classical method. Putting X25519MLKEM768 first in the configuration is usually enough.`],
@@ -35,12 +38,13 @@ const T = {
     kexDraft: ['Only the draft version (Kyber draft)', 'The server supports X25519Kyber768Draft00, which has been replaced by the X25519MLKEM768 standard. Current browsers no longer offer it and fall back to classical key exchange: update your TLS library.'],
     tlsOld: (v) => ['Obsolete TLS versions still enabled', `The server still accepts ${v}. TLS 1.0 and 1.1 are deprecated (RFC 8996): turn them off unless very old devices need them. This does not affect the grade.`],
     certTrust: (p) => ['Invalid certificate: browsers show a warning', `${{ expired: 'The certificate has expired.', 'not-yet': 'The certificate is not valid yet.', name: 'The certificate was issued to another name.', 'self-signed': 'The certificate is self-signed.' }[p] ?? 'The certificate does not lead back to a trusted authority.'} Until it is fixed the grade cannot exceed D.`],
-    certChain: ['Incomplete certificate chain', 'The certificate is valid, but the server does not send the intermediate one. Many browsers fetch it on their own, other programs may refuse the connection.'],
+    certChain: ['Incomplete certificate chain', 'The certificate is valid, but the server does not send the intermediate one. Many browsers fetch it on their own, other programs may refuse the connection. Until it is completed the grade cannot exceed B.'],
     certExp: (n) => [n < 1 ? 'Certificate expires within 24 hours' : `Certificate expires in ${n} ${n === 1 ? 'day' : 'days'}`, 'Automate renewal (ACME): crypto-agility starts here.'],
     summary: {
       pq: 'Good starting point: the connection is already protected with hybrid post-quantum cryptography. Certificates and internal systems still need a plan.',
       'pq-badcert': 'The key exchange is already post-quantum, but the certificate is invalid and browsers show a security warning. That is why the grade cannot exceed D.',
       'pq-unused': 'The server accepts post-quantum cryptography, but current browsers still get the classical kind. Data in transit remains exposed to "harvest now, decrypt later".',
+      'pq-partial': 'The site answers from several servers and not all of them use post-quantum cryptography. Some visitors remain exposed to "harvest now, decrypt later".',
       classic: 'The site still uses only classical cryptography (RSA/ECC). Data in transit is exposed to "harvest now, decrypt later".',
       'classic-badcert': 'The site still uses only classical cryptography (RSA/ECC) and its certificate is invalid: browsers show a security warning.',
       unreachable: 'The site could not be read, so there is no grade. It may be down, have no HTTPS or block the check.',
@@ -57,6 +61,8 @@ const T = {
     certP256Ok: ['Nessuna CA P-256 nella catena del certificato', 'Lo stop di Chrome, Edge e Firefox alle CA con chiave ECDSA P-256 (15 marzo 2027) non riguarda questo certificato.'],
     unreachable: ['Sito non analizzato', 'Non siamo riusciti a completare una connessione HTTPS. Non è una bocciatura: il sito può essere spento, non avere HTTPS o bloccare i controlli automatici.'],
     kexUnknown: ['Scambio chiavi post-quantum non verificato', 'Il server risponde, ma non alla prova con X25519MLKEM768. Può essere un firewall che blocca i messaggi TLS più grandi, oppure un rallentamento.'],
+    kexSilent: ['Scambio chiavi post-quantum non verificato', 'Il server conosce il post-quantum, ma non ha risposto alla prova fatta come un browser di oggi. Può essere un firewall che blocca i messaggi TLS più grandi, oppure un rallentamento.'],
+    kexPartial: (n) => ['Post-quantum attivo solo su una parte dei server', `Abbiamo provato ${n.tested} indirizzi dello stesso sito: ${n.classic === 1 ? '1 usa' : `${n.classic} usano`} ancora lo scambio chiavi classico con i browser di oggi. Un visitatore può finire su uno qualsiasi: la configurazione va resa uguale su tutti.`],
     certUnknown: ['Certificato non letto', 'Il server risponde, ma non siamo riusciti a completare la connessione per leggere il certificato.'],
     kexPq: ['Scambio chiavi post-quantum ibrido attivo', 'Il server usa X25519MLKEM768 (ML-KEM, FIPS 203) con i browser di oggi. Il traffico è protetto contro "Harvest Now, Decrypt Later".'],
     kexNotPreferred: (b) => ['Post-quantum disponibile, ma i browser non lo usano', `Il server accetta X25519MLKEM768, ma con un browser di oggi sceglie ${b}, il metodo classico. Di solito basta mettere X25519MLKEM768 al primo posto nella configurazione.`],
@@ -64,12 +70,13 @@ const T = {
     kexDraft: ['Solo la versione bozza (Kyber draft)', 'Il server supporta X25519Kyber768Draft00, ormai sostituito dallo standard X25519MLKEM768. I browser attuali non lo offrono più e usano lo scambio chiavi classico: aggiorna la libreria TLS.'],
     tlsOld: (v) => ['Versioni di TLS obsolete ancora attive', `Il server accetta ancora ${v}. TLS 1.0 e 1.1 sono deprecati (RFC 8996): disattivali se non servono a dispositivi molto vecchi. Non cambia il voto.`],
     certTrust: (p) => ['Certificato non valido: i browser mostrano un avviso', `${{ expired: 'Il certificato è scaduto.', 'not-yet': 'Il certificato non è ancora valido.', name: 'Il certificato è intestato a un altro nome.', 'self-signed': 'Il certificato è autofirmato.' }[p] ?? "Il certificato non risale a un'autorità riconosciuta."} Finché non viene corretto il voto non supera D.`],
-    certChain: ['Catena del certificato incompleta', 'Il certificato è valido, ma il server non invia quello intermedio. Molti browser lo recuperano da soli, altri programmi possono rifiutare la connessione.'],
+    certChain: ['Catena del certificato incompleta', 'Il certificato è valido, ma il server non invia quello intermedio. Molti browser lo recuperano da soli, altri programmi possono rifiutare la connessione. Finché non viene completata il voto non supera B.'],
     certExp: (n) => [n < 1 ? 'Il certificato scade entro 24 ore' : `Il certificato scade tra ${n} ${n === 1 ? 'giorno' : 'giorni'}`, "Automatizza il rinnovo (ACME): l'agilità crittografica parte da qui."],
     summary: {
       pq: 'Ottimo punto di partenza: la connessione è già protetta con crittografia post-quantum ibrida. Restano da pianificare certificati e sistemi interni.',
       'pq-badcert': 'Lo scambio chiavi è già post-quantum, ma il certificato non è valido e i browser mostrano un avviso di sicurezza. Per questo il voto non supera D.',
       'pq-unused': 'Il server accetta la crittografia post-quantum, ma con i browser di oggi usa ancora quella tradizionale. I dati in transito restano esposti al rischio "Harvest Now, Decrypt Later".',
+      'pq-partial': 'Il sito risponde da più server e non tutti usano la crittografia post-quantum. Una parte dei visitatori resta esposta al rischio "Harvest Now, Decrypt Later".',
       classic: 'Il sito usa ancora solo crittografia tradizionale (RSA/ECC). I dati in transito sono esposti al rischio "Harvest Now, Decrypt Later".',
       'classic-badcert': 'Il sito usa ancora solo crittografia tradizionale (RSA/ECC) e il certificato non è valido: i browser mostrano un avviso di sicurezza.',
       unreachable: 'Non siamo riusciti a leggere il sito, quindi non diamo un voto. Può essere spento, non avere HTTPS o bloccare il controllo.',
@@ -83,6 +90,8 @@ const finding = (id, level, [title, detail]) => ({ id, level, title, detail });
 
 /** With a certificate that browsers reject, the grade cannot exceed D. */
 const BAD_CERT_MAX = 49;
+/** Without the intermediate certificate some programs cannot connect: the grade cannot exceed B. */
+const CHAIN_MAX = 84;
 const HYBRIDS = ['X25519MLKEM768', 'SecP256r1MLKEM768', 'SecP384r1MLKEM1024'];
 
 /**
@@ -94,13 +103,16 @@ const HYBRIDS = ['X25519MLKEM768', 'SecP256r1MLKEM768', 'SecP384r1MLKEM1024'];
  */
 export function buildReport(host, probes, cert, opts = {}) {
   const t = T[opts.lang] ?? T.en;
-  const { pq, browser = null, oldTls = null } = probes.pq ? probes : { pq: probes };
+  const { pq, oldTls = null, nodes, ...rest } = probes.pq ? probes : { pq: probes };
+  // Only the results by group: the server is taken to pick the group it accepts, as if a browser had been tested
+  const browser = rest.browser === undefined ? (pq.X25519MLKEM768 === 'supported' ? 'X25519MLKEM768' : null) : rest.browser;
   const findings = [];
   const accepted = HYBRIDS.filter((g) => pq[g] === 'supported');
   const browserAnswered = !!browser && browser !== 'refused';
-  const browserPq = browser === 'X25519MLKEM768' || (pq.X25519MLKEM768 === 'supported' && !browserAnswered);
+  const partial = !!nodes && nodes.classic > 0 && nodes.classic < nodes.tested;
+  const browserPq = browser === 'X25519MLKEM768' && !partial;
   const tls13 = browserAnswered || accepted.length > 0 || pq.x25519 === 'supported' || pq.X25519Kyber768Draft00 === 'supported' || cert?.protocol === 'TLSv1.3';
-  const done = (status, score, grade) => ({ host, checkedAt: new Date().toISOString(), score, grade, status, hybridPq: browserPq || accepted.length > 0, browserPq, summary: t.summary[status], pq, browser, oldTls, cert, findings });
+  const done = (status, score, grade) => ({ host, checkedAt: new Date().toISOString(), score, grade, status, hybridPq: browser === 'X25519MLKEM768' || accepted.length > 0, browserPq, summary: t.summary[status], pq, browser, oldTls, ...(nodes && { nodes }), cert, findings });
   const ungraded = (status, text) => {
     findings.unshift(finding(status, 'warn', text));
     return done(status, 0, '?');
@@ -111,10 +123,17 @@ export function buildReport(host, probes, cert, opts = {}) {
   // 1. Key exchange, as a current browser gets it: protects against "harvest now, decrypt later"
   let score = 0;
   let status = 'classic';
-  if (browserPq) {
+  if (partial) {
+    score += 20;
+    status = 'pq-partial';
+    findings.push(finding('kex-partial', 'bad', t.kexPartial(nodes)));
+  } else if (browserPq) {
     score += 55;
     status = 'pq';
     findings.push(finding('kex-pq', 'good', t.kexPq));
+  } else if (tls13 && !browserAnswered && (pq.X25519MLKEM768 === 'supported' || (accepted.length && !browser))) {
+    // Never an A on trust: without an answer to the browser-like check we do not know what visitors get
+    return ungraded('kex-unknown', t.kexSilent);
   } else if (accepted.length) {
     score += 20;
     status = 'pq-unused';
@@ -156,9 +175,10 @@ export function buildReport(host, probes, cert, opts = {}) {
       if (cert.daysLeft !== null && cert.daysLeft < 15) findings.push(finding('cert-exp', 'warn', t.certExp(cert.daysLeft)));
       else score += 5;
     }
+    if (cert.problem === 'incomplete') score = Math.min(score, CHAIN_MAX);
     if (rejected) {
       score = Math.min(score, BAD_CERT_MAX);
-      if (status !== 'pq-unused') status += '-badcert';
+      if (status === 'pq' || status === 'classic') status += '-badcert';
     }
   }
   return done(status, score, score >= 85 ? 'A' : score >= 70 ? 'B' : score >= 50 ? 'C' : score >= 30 ? 'D' : 'F');
