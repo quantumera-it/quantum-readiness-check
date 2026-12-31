@@ -94,7 +94,7 @@ test('grading: what a current browser gets', () => {
     return [r.grade, r.score, r.status];
   };
   assert.deepEqual(g({ pq: { X25519MLKEM768: S }, browser: 'X25519MLKEM768' }), ['A', 100, 'pq']);
-  assert.deepEqual(g({ pq: { X25519MLKEM768: S }, browser: null }), ['A', 100, 'pq']);
+  assert.deepEqual(g({ pq: { X25519MLKEM768: S }, browser: null }), ['?', 0, 'kex-unknown']);
   assert.deepEqual(g({ pq: { X25519MLKEM768: S }, browser: 'x25519' }), ['C', 65, 'pq-unused']);
   assert.deepEqual(g({ pq: { SecP384r1MLKEM1024: S }, browser: 'x25519' }), ['C', 65, 'pq-unused']);
   assert.deepEqual(g({ pq: { X25519Kyber768Draft00: S }, browser: 'x25519' }), ['D', 45, 'classic']);
@@ -102,7 +102,23 @@ test('grading: what a current browser gets', () => {
   assert.deepEqual(g({ pq: { X25519MLKEM768: S }, browser: 'X25519MLKEM768' }, null), ['?', 0, 'cert-unknown']);
   const pq = { pq: { X25519MLKEM768: S }, browser: 'X25519MLKEM768' };
   for (const problem of ['expired', 'not-yet', 'name', 'self-signed', 'untrusted']) assert.deepEqual(g(pq, { ...cert, trusted: false, problem }), ['D', 49, 'pq-badcert']);
-  assert.deepEqual(g(pq, { ...cert, trusted: false, problem: 'incomplete' }), ['A', 90, 'pq']);
+  assert.deepEqual(g(pq, { ...cert, trusted: false, problem: 'incomplete' }), ['B', 84, 'pq']);
+});
+
+test('never an A without an answer to the browser-like check', () => {
+  const pq = { X25519MLKEM768: 'supported', x25519: 'supported' };
+  const cert = { protocol: 'TLSv1.3', keyType: 'EC', curve: 'secp384r1', daysLeft: 80, trusted: true, hostnameMatch: true, problem: null, chain: [] };
+  const r = buildReport('x.test', { pq, browser: null }, cert);
+  assert.deepEqual([r.grade, r.status, r.browserPq, r.hybridPq], ['?', 'kex-unknown', false, true]);
+});
+
+test('several addresses: one classical server is enough to lose the A', () => {
+  const pq = { X25519MLKEM768: 'supported', x25519: 'supported' };
+  const cert = { protocol: 'TLSv1.3', keyType: 'EC', curve: 'secp384r1', daysLeft: 80, trusted: true, hostnameMatch: true, problem: null, chain: [] };
+  const g = (browser, nodes) => { const r = buildReport('x.test', { pq, browser, nodes }, cert); return [r.grade, r.score, r.status, r.browserPq]; };
+  assert.deepEqual(g('X25519MLKEM768', { tested: 3, classic: 0 }), ['A', 100, 'pq', true]);
+  assert.deepEqual(g('X25519MLKEM768', { tested: 3, classic: 1 }), ['C', 65, 'pq-partial', false]);
+  assert.deepEqual(g('x25519', { tested: 3, classic: 1 }), ['C', 65, 'pq-partial', false]);
 });
 
 test('hybrid groups that browsers do not offer', { skip: !mlkemAvailable }, async () => {

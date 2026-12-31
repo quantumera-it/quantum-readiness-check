@@ -46,7 +46,9 @@ X25519MLKEM768 by default. The question is whether **your server** accepts it.
    whether the site runs on Cloudflare, a CDN, a platform, a shared host or nginx/Apache/LiteSpeed/IIS,
    and the report links to the matching step-by-step upgrade guide.
 5. **Grade.** Post-quantum key exchange with a current browser weighs 55/100 (20 if only accepted but not
-   used by browsers), TLS 1.3 15, the certificate up to 30. An invalid certificate caps the grade at D.
+   used by browsers, or if one of the addresses behind the name still uses the classical method), TLS 1.3 15,
+   the certificate up to 30. An invalid certificate caps the grade at D, an incomplete chain at B.
+   If the bare name does not exist or does not answer, `www.` is tested and `report.host` says so.
    If the site cannot be read, or a decisive probe gets no answer twice, there is **no grade** (`?`), not an F.
    See [`src/report.js`](src/report.js) for the exact scoring.
 
@@ -112,6 +114,11 @@ console.log(report.grade, report.browserPq, report.pq.X25519MLKEM768);
 Lower-level helpers are exported too: `probeServer`, `probeGroup`, `probeBrowser`, `probeOldTls`, `completeChain`, `inspectCertificate`, `inspectCertificates`, `buildClientHello`,
 `parseServerResponse`, `buildReport`, `chainCas`, `p256Status`, `detectProvider`, `parseTarget`, `isPublicIP`. Types are in
 [`index.d.ts`](index.d.ts).
+
+### Changes in 2.1
+
+Up to six addresses of the same name are tested, `www.` is tried when the bare name does not answer, an incomplete
+chain caps the grade at B, and there is never an A without an answer to the browser-like check.
 
 ### Changes in 2.0
 
@@ -191,7 +198,9 @@ La domanda è se **il tuo server** lo accetta.
    SiteGround, IONOS…) o il web server, e rimanda alla guida giusta su
    [quantumera.it/diventa-quantum-safe](https://quantumera.it/diventa-quantum-safe/).
 5. **Voto:** lo scambio chiavi post-quantum con un browser di oggi vale 55/100 (20 se il server lo accetta ma i
-   browser non lo usano), TLS 1.3 15, il certificato fino a 30. Con un certificato non valido il voto non supera D.
+   browser non lo usano, o se uno dei server dietro lo stesso nome usa ancora il metodo classico), TLS 1.3 15,
+   il certificato fino a 30. Con un certificato non valido il voto non supera D, con la catena incompleta non supera B.
+   Se il nome senza `www.` non esiste o non risponde si prova quello con `www.` (`report.host` lo dice).
    Se il sito non si lascia leggere non c'è un voto (`?`), non una F.
 
 ### Uso

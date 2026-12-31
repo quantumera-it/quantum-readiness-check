@@ -11,7 +11,7 @@ export type ProbeResult = 'supported' | 'not_supported' | 'error';
 export type OldTls = 'TLSv1.1' | 'TLSv1' | false | null;
 /** 'incomplete' = missing intermediate, but the chain leads to a public root. */
 export type CertProblem = 'expired' | 'not-yet' | 'name' | 'self-signed' | 'untrusted' | 'incomplete';
-export type Status = 'pq' | 'pq-badcert' | 'pq-unused' | 'classic' | 'classic-badcert' | 'unreachable' | 'kex-unknown' | 'cert-unknown';
+export type Status = 'pq' | 'pq-badcert' | 'pq-unused' | 'pq-partial' | 'classic' | 'classic-badcert' | 'unreachable' | 'kex-unknown' | 'cert-unknown';
 export type FirstReply = { kind: 'hello'; version: number; hrr: boolean; group: number | null } | { kind: 'refused' | 'invalid' };
 
 export interface Probes {
@@ -19,6 +19,8 @@ export interface Probes {
   /** Group the server picks with a current browser, 'refused' if it refuses TLS 1.3, null if not verified. */
   browser?: string | null;
   oldTls?: OldTls;
+  /** Addresses behind the same name that answered, and how many of them give a current browser classical key exchange. */
+  nodes?: { tested: number; classic: number };
 }
 
 export type Level = 'good' | 'warn' | 'bad';
@@ -89,6 +91,7 @@ export interface Report {
   pq: Partial<Record<GroupName, ProbeResult>>;
   browser: string | null;
   oldTls: OldTls;
+  nodes?: { tested: number; classic: number };
   cert: CertInfo | null;
   findings: Finding[];
   provider?: Provider;
@@ -122,6 +125,9 @@ export declare function parseServerResponse(buf: Buffer, group: number): ProbeRe
 export declare function probeGroup(ip: string, host: string, group: number, timeoutMs?: number, port?: number): Promise<ProbeResult>;
 export declare function probeBrowser(ip: string, host: string, timeoutMs?: number, port?: number): Promise<string | null>;
 export declare function probeOldTls(ip: string, host: string, timeoutMs?: number, port?: number): Promise<OldTls>;
+export declare function resolvePublicAll(host: string, opts?: { allowPrivate?: boolean }): Promise<string[]>;
+/** probeServer() on the first address, then the deciding checks on the others (up to 5 more). */
+export declare function probeSite(ips: string[], host: string, port?: number, timeoutMs?: number): Promise<Probes & { cert: CertInfo | null }>;
 export declare function probeServer(ip: string, host: string, port?: number, timeoutMs?: number): Promise<Probes & { cert: CertInfo | null }>;
 export declare function certRejected(cert: CertInfo): boolean;
 /** CAs up to a public root after downloading the missing intermediates, or null. */
