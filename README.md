@@ -159,7 +159,7 @@ GitHub's "Cite this repository" button uses [`CITATION.cff`](CITATION.cff).
 
 ## Learn more
 
-Step-by-step guides (Cloudflare, nginx, Apache, shared hosting…), deadlines (NIST IR 8547, EU roadmap)
+Step-by-step guides (Cloudflare, nginx, Apache, shared hosting…), deadlines (NIST, EU roadmap)
 and the free online check with an emailed report: **[quantumera.it](https://quantumera.it)**.
 
 ## License
